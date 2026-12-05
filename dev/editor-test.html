@@ -1,0 +1,42 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Editor-Test (Nachbau von ha-form)</title>
+<style>body{font-family:system-ui,sans-serif;background:#fff;color:#111;padding:12px;max-width:520px}</style></head><body>
+<div id="host"></div>
+<script>
+/* Minimaler Nachbau von ha-form: pro Feld ein Eingabefeld, sendet value-changed wie Home Assistant. */
+class MockForm extends HTMLElement {
+  set data(d) { this._data = d; this._draw(); }
+  get data() { return this._data; }
+  set schema(s) { this._schema = s; this._draw(); }
+  set hass(h) { this._hass = h; }
+  set computeLabel(f) { this._label = f; this._draw(); }
+  _draw() {
+    if (!this._schema || !this._data) return;
+    if (!this._built) {
+      this._built = true;
+      this.innerHTML = this._schema.map((s) => `<label>${this._label ? this._label(s) : s.name}<input data-name="${s.name}"></label>`).join('');
+      this.addEventListener('input', (e) => {
+        const inp = e.target; const s = this._schema.find((x) => x.name === inp.dataset.name);
+        const v = s.selector.number ? (inp.value === '' ? undefined : Number(inp.value)) : inp.value;
+        this.dispatchEvent(new CustomEvent('value-changed', { detail: { value: { ...this._data, [s.name]: v } }, bubbles: true, composed: true }));
+      });
+    }
+    this.querySelectorAll('input').forEach((i) => { const v = this._data[i.dataset.name]; if (document.activeElement !== i) i.value = v ?? ''; });
+  }
+}
+customElements.define('ha-form', MockForm);
+customElements.define('ha-entity-picker', class extends HTMLElement {});
+</script>
+<script src="mock.js"></script>
+<script src="../homematic-heating-card.js"></script>
+<script>
+window.emitted = [];
+(async () => {
+  window.editor = await HomematicHeatingCard.getConfigElement();
+  editor.addEventListener('config-changed', (e) => { window.emitted.push(JSON.parse(JSON.stringify(e.detail.config))); });
+  /* wie Home Assistant: nach config-changed kommt setConfig mit der neuen Konfiguration zurück */
+  editor.addEventListener('config-changed', (e) => editor.setConfig(e.detail.config));
+  document.getElementById('host').appendChild(editor);
+  editor.hass = mockHass;
+  window.ready = true;
+})();
+</script></body></html>

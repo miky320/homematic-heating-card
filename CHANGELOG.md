@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- Visual editor: the card can now be added and configured in the dashboard editor (rooms, style, send delay, away text) without writing YAML
+- Rooms can be added, removed and reordered in the editor; the card offers a starter configuration with the first `climate` entity found
+- `hints` and any other keys are kept when saving from the editor (hints are still edited in YAML)
+- No change to the card's behaviour or to existing YAML configurations
+
 ## 1.0.0
 
 First public version.

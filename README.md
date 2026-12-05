@@ -28,6 +28,7 @@ Eine Lovelace-Karte für Home Assistant, mit der du Heizkörper-Thermostate der 
 - **Raumkacheln** mit Ist- und Solltemperatur, Zustand und Symbolen (🔥 heizt, 🪟 Fenster offen, 🚿 Duschphase, 🏠 abwesend). Bei mehr als drei Räumen scrollbar.
 - **Regeln:** Solltemperatur mit −/+ und Regler (wird kurz nach der letzten Änderung gesendet), Modi Auto · Manuell · Boost · Aus, „Heute“-Zeitleiste, Klartext-Hinweise bei Absenkungen.
 - **Wochenplan:** Zeitleisten Mo–So, Zeiträume und Temperaturen bearbeiten, Tage und Räume kopieren, Profile P1–P6, alles in einem Funkbefehl senden (`homematicip_local.set_schedule_profile`).
+- **Visueller Editor:** Räume, Stil, Sendeverzögerung und Abwesenheitstext lassen sich im Dashboard-Editor einstellen, ohne YAML. Hinweise (`hints`) bearbeitest du weiterhin im YAML; sie bleiben beim Speichern erhalten.
 - Stil „Glas“ (Standard) oder optional `hud`.
 - Die Oberfläche ist derzeit **nur auf Deutsch**.
 
@@ -39,6 +40,7 @@ Eine Lovelace-Karte für Home Assistant, mit der du Heizkörper-Thermostate der 
 1. HACS öffnen → Menü (⋮) → **Benutzerdefinierte Repositories**.
 2. Repository `https://github.com/miky320/homematic-heating-card` eintragen, Kategorie **Dashboard**.
 3. „Homematic Heating Card“ installieren und den Browser-Cache leeren (Strg+Umschalt+R).
+4. Im Dashboard-Editor „Karte hinzufügen“ → „Homematic Heating Card“ wählen (oder YAML verwenden).
 
 ### Beispiel
 ```yaml
@@ -71,6 +73,7 @@ A Lovelace card for Home Assistant to control radiator thermostats of the **Home
 - **Room tiles** with actual and target temperature, state and symbols (🔥 heating, 🪟 window open, 🚿 shower phase, 🏠 away). Scrollable with more than three rooms.
 - **Rules:** target temperature with −/+ and slider (sent shortly after the last change), modes Auto · Manual · Boost · Off, "Today" timeline, plain-text hints for setbacks.
 - **Weekly schedule:** timelines Mon–Sun, edit periods and temperatures, copy days and rooms, profiles P1–P6, send everything in one radio command (`homematicip_local.set_schedule_profile`).
+- **Visual editor:** set rooms, style, send delay and away text in the dashboard editor, no YAML needed. Hints (`hints`) are still edited in YAML; they are preserved when saving.
 - "Glass" style (default) or optional `hud`.
 - The user interface is currently **German only**.
 
@@ -82,6 +85,7 @@ A Lovelace card for Home Assistant to control radiator thermostats of the **Home
 1. Open HACS → menu (⋮) → **Custom repositories**.
 2. Add `https://github.com/miky320/homematic-heating-card` with category **Dashboard**.
 3. Install "Homematic Heating Card" and hard-reload your browser (Ctrl+Shift+R).
+4. In the dashboard editor choose "Add card" → "Homematic Heating Card" (or use YAML).
 
 ### Example
 Only `type` and `rooms` (with `entity`) are required; everything else is optional.

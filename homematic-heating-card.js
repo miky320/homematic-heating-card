@@ -18,7 +18,7 @@
  *   send_delay: 3                                                (Sekunden, optional)
  */
 
-const JHK_VERSION = '1.0.0';
+const JHK_VERSION = '1.1.0';
 
 const DAYS = [
   { key: 'MONDAY', short: 'Mo', long: 'Montag', js: 1 },
@@ -127,7 +127,29 @@ class HomematicHeatingCard extends HTMLElement {
     root.addEventListener('pointerdown', (e) => this._dragStart(e));
   }
 
-  static getStubConfig() { return { rooms: [] }; }
+  /* Startkonfiguration für den Karten-Auswahldialog: erste passende Thermostat-Entität */
+  static getStubConfig(hass) {
+    const ids = Object.keys(hass?.states || {}).filter((id) => id.startsWith('climate.'));
+    const first = ids.find((id) => hass.states[id]?.attributes?.schedule_data) || ids[0];
+    return { rooms: first ? [{ entity: first }] : [] };
+  }
+
+  /* Visueller Editor (ha-form). Fehlen die HA-Bausteine, bleibt der YAML-Editor. */
+  static async getConfigElement() {
+    await HomematicHeatingCard._loadEditorDeps();
+    return document.createElement('homematic-heating-card-editor');
+  }
+
+  static async _loadEditorDeps() {
+    if (customElements.get('ha-form') && customElements.get('ha-entity-picker')) return;
+    try {
+      const helpers = await window.loadCardHelpers?.();
+      const c = await helpers?.createCardElement({ type: 'entities', entities: [] });
+      await c?.constructor?.getConfigElement?.();
+    } catch (e) { /* weiter, Editor zeigt dann einen Hinweis */ }
+    try { await Promise.race([customElements.whenDefined('ha-form'), new Promise((r) => setTimeout(r, 3000))]); } catch (e) { /* weiter */ }
+  }
+
   getCardSize() { return 10; }
 
   setConfig(config) {
@@ -690,6 +712,153 @@ select{background:rgba(255,255,255,.08);color:var(--fg);border:1px solid var(--l
 .hud .cpd button.on,.hud .cpr button.on{background:var(--line);border-color:var(--c);color:#fff;box-shadow:0 0 12px var(--line)}
 .hud .del{color:#ff5468}
 `;
+
+/* ---------- Visueller Editor ---------- */
+const ED_LABELS = {
+  style: 'Stil',
+  send_delay: 'Sendeverzögerung in Sekunden',
+  away_text: 'Text bei Abwesenheit ({t} = Temperatur)',
+  entity: 'Thermostat',
+  name: 'Name',
+  window: 'Fensterkontakt (optional)',
+  shower: 'Duschphase-Schalter (optional)',
+};
+const ED_GENERAL = [
+  { name: 'style', selector: { select: { mode: 'dropdown', options: [{ value: 'standard', label: 'Glas (Standard)' }, { value: 'hud', label: 'HUD' }] } } },
+  { name: 'send_delay', selector: { number: { min: 0, max: 30, step: 1, mode: 'box' } } },
+  { name: 'away_text', selector: { text: {} } },
+];
+const ED_ROOM = [
+  { name: 'entity', required: true, selector: { entity: { domain: 'climate' } } },
+  { name: 'name', selector: { text: {} } },
+  { name: 'window', selector: { entity: { domain: 'binary_sensor' } } },
+  { name: 'shower', selector: { entity: { domain: ['input_boolean', 'binary_sensor', 'switch'] } } },
+];
+const ED_GENERAL_KEYS = ['style', 'send_delay', 'away_text'];
+const ED_ROOM_KEYS = ['entity', 'name', 'window', 'shower'];
+const edClean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== '' && v !== undefined && v !== null));
+const edPick = (o, keys) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));
+const edOmit = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
+
+class HomematicHeatingCardEditor extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' });
+    this._cfg = {}; this._hass = null; this._struct = null; this._forms = [];
+  }
+
+  setConfig(config) { this._cfg = config || {}; this._render(); }
+  set hass(hass) { this._hass = hass; this._forms.forEach((f) => { f.hass = hass; }); }
+
+  _rooms() {
+    const r = this._cfg.rooms || this._cfg.entities;
+    return Array.isArray(r) ? r.map((x) => (typeof x === 'string' ? { entity: x } : x)) : [];
+  }
+
+  _emit(cfg) {
+    this._cfg = cfg;
+    this.dispatchEvent(new CustomEvent('config-changed', { detail: { config: cfg }, bubbles: true, composed: true }));
+  }
+
+  _setRooms(rooms) {
+    const cfg = { ...this._cfg, rooms }; delete cfg.entities;
+    this._emit(cfg); this._struct = null; this._render();
+  }
+
+  _onGeneral(v) {
+    const num = v.send_delay === '' || v.send_delay === undefined ? undefined : Number(v.send_delay);
+    const next = { ...v, send_delay: num };
+    /* angezeigte Vorgabewerte nicht ungefragt in die Konfiguration schreiben */
+    if (!('send_delay' in this._cfg) && num === 3) delete next.send_delay;
+    if (!('style' in this._cfg) && next.style === 'standard') delete next.style;
+    this._emit(edClean({ ...edOmit(this._cfg, ED_GENERAL_KEYS), ...edPick(next, ED_GENERAL_KEYS) }));
+  }
+
+  _onRoom(i, v) {
+    const rooms = this._rooms().slice();
+    rooms[i] = edClean({ ...edOmit(rooms[i], ED_ROOM_KEYS), ...edPick(v, ED_ROOM_KEYS) });
+    const cfg = { ...this._cfg, rooms }; delete cfg.entities;
+    this._emit(cfg);
+  }
+
+  _move(i, d) {
+    const rooms = this._rooms().slice(); const j = i + d;
+    if (j < 0 || j >= rooms.length) return;
+    [rooms[i], rooms[j]] = [rooms[j], rooms[i]]; this._setRooms(rooms);
+  }
+
+  _render() {
+    const rooms = this._rooms();
+    const root = this.shadowRoot;
+    const haveForm = !!customElements.get('ha-form');
+    const struct = `${haveForm}|${rooms.length}`;
+    if (this._struct !== struct) { this._build(rooms, haveForm); this._struct = struct; }
+    this._update(rooms);
+  }
+
+  _build(rooms, haveForm) {
+    const root = this.shadowRoot; this._forms = [];
+    root.innerHTML = `<style>
+      :host{display:block}
+      .room{border:1px solid var(--divider-color,#8884);border-radius:12px;padding:12px;margin:12px 0}
+      .rh{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-weight:600}
+      .rh span{flex:1}
+      button{font:inherit;cursor:pointer;border:1px solid var(--divider-color,#8884);background:var(--card-background-color,transparent);color:var(--primary-text-color,inherit);border-radius:8px;padding:4px 10px}
+      button:disabled{opacity:.4;cursor:default}
+      button.add{width:100%;padding:10px;margin-top:4px}
+      .note{margin:8px 0;font-size:12px;color:var(--secondary-text-color,#888)}
+      h4{margin:16px 0 4px}
+    </style>`;
+    if (!haveForm) {
+      const m = document.createElement('div'); m.className = 'note';
+      m.textContent = 'Der grafische Editor konnte nicht geladen werden. Bitte den YAML-Editor verwenden.';
+      root.appendChild(m);
+      customElements.whenDefined('ha-form').then(() => { this._struct = null; this._render(); });
+      return;
+    }
+    const mk = (schema, onChange) => {
+      const f = document.createElement('ha-form');
+      f.schema = schema; f.computeLabel = (s) => ED_LABELS[s.name] || s.name;
+      f.addEventListener('value-changed', (e) => { e.stopPropagation(); onChange(e.detail.value); });
+      if (this._hass) f.hass = this._hass;
+      this._forms.push(f); return f;
+    };
+    const gh = document.createElement('h4'); gh.textContent = 'Allgemein'; root.appendChild(gh);
+    root.appendChild(mk(ED_GENERAL, (v) => this._onGeneral(v)));
+    const rh = document.createElement('h4'); rh.textContent = 'Räume'; root.appendChild(rh);
+    rooms.forEach((r, i) => {
+      const box = document.createElement('div'); box.className = 'room';
+      const head = document.createElement('div'); head.className = 'rh';
+      head.innerHTML = `<span>Raum ${i + 1}</span><button data-a="up" aria-label="Nach oben">↑</button><button data-a="down" aria-label="Nach unten">↓</button><button data-a="del" aria-label="Raum entfernen">✕</button>`;
+      head.querySelector('[data-a=up]').disabled = i === 0;
+      head.querySelector('[data-a=down]').disabled = i === rooms.length - 1;
+      head.querySelector('[data-a=up]').addEventListener('click', () => this._move(i, -1));
+      head.querySelector('[data-a=down]').addEventListener('click', () => this._move(i, 1));
+      head.querySelector('[data-a=del]').addEventListener('click', () => this._setRooms(this._rooms().filter((_, k) => k !== i)));
+      box.appendChild(head);
+      box.appendChild(mk(ED_ROOM, (v) => this._onRoom(i, v)));
+      if (Array.isArray(r.hints) && r.hints.length) {
+        const n = document.createElement('div'); n.className = 'note';
+        n.textContent = `${r.hints.length} Hinweis(e) (hints) bleiben erhalten und werden im YAML-Editor gepflegt.`; box.appendChild(n);
+      }
+      root.appendChild(box);
+    });
+    const add = document.createElement('button'); add.className = 'add'; add.textContent = '+ Raum hinzufügen';
+    add.addEventListener('click', () => this._setRooms([...this._rooms(), {}]));
+    root.appendChild(add);
+  }
+
+  _update(rooms) {
+    if (!this._forms.length) return;
+    const g = this._cfg;
+    this._forms[0].data = { style: g.style === 'hud' ? 'hud' : 'standard', send_delay: g.send_delay ?? 3, away_text: g.away_text || '' };
+    rooms.forEach((r, i) => { const f = this._forms[i + 1]; if (f) f.data = { entity: r.entity || '', name: r.name || '', window: r.window || '', shower: r.shower || '' }; });
+  }
+}
+
+if (!customElements.get('homematic-heating-card-editor')) {
+  customElements.define('homematic-heating-card-editor', HomematicHeatingCardEditor);
+}
 
 if (!customElements.get('homematic-heating-card')) {
   customElements.define('homematic-heating-card', HomematicHeatingCard);
