@@ -1,0 +1,19 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Heizkarte Vorschau</title>
+<style>body{margin:0;background:#0d0f17;font-family:system-ui,sans-serif}.top{padding:14px 16px 0;max-width:520px;margin:0 auto;color:#9aa3b8;font-size:13px}
+.sw{display:flex;gap:8px;margin:10px 0}.sw button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid #444;background:#1f2329;color:#ddd}.sw button.on{background:#ff7a3d;color:#fff;border-color:transparent}
+#std{padding:12px 16px;max-width:520px;margin:0 auto}
+#jv{min-height:100vh;padding:18px 16px;background:radial-gradient(ellipse at 50% 30%,#0a2c3d,#02070d 72%)}
+#jv .panel{position:relative;max-width:520px;margin:0 auto;padding:12px;background:linear-gradient(135deg,#0c2b3a99,#04101a99);border:1px solid #53e0ff33}
+#jv .panel:before,#jv .panel:after{content:'';position:absolute;width:16px;height:16px;border:2px solid #53e0ff}#jv .panel:before{top:-2px;left:-2px;border-right:0;border-bottom:0}#jv .panel:after{bottom:-2px;right:-2px;border-left:0;border-top:0}
+#jv h2{font:400 12px Bahnschrift,'Roboto Condensed',sans-serif;letter-spacing:5px;color:#53e0ff;margin:0 0 10px}[hidden]{display:none!important}</style></head><body>
+<div class="top">Vorschau mit Beispielprogrammen – nichts wird an Home Assistant gesendet. Simuliert: Bad durch eine Fenster-Automation abgesenkt.
+<div class="sw"><button id="b1" class="on">Meine Übersicht</button><button id="b2">HUD</button></div></div>
+<div id="std"><homematic-heating-card id="cs"></homematic-heating-card></div>
+<div id="jv" hidden><div style="container-type:inline-size"><section class="panel"><h2>HEIZUNG</h2><homematic-heating-card id="cj"></homematic-heating-card></section></div></div>
+<script src="mock.js"></script><script src="cfg.js"></script><script src="../homematic-heating-card.js"></script>
+<script>
+const cs=document.getElementById('cs'),cj=document.getElementById('cj');
+cs.setConfig(CFG);cs.hass=mockHass;cj.setConfig(Object.assign({},CFG,{style:'hud'}));cj.hass=mockHass;
+setInterval(()=>{cs.hass=Object.assign({},mockHass);cj.hass=Object.assign({},mockHass);},500);
+b1.onclick=()=>{std.hidden=false;jv.hidden=true;b1.className='on';b2.className='';};b2.onclick=()=>{std.hidden=true;jv.hidden=false;b2.className='on';b1.className='';};
+</script></body></html>
