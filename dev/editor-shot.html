@@ -1,0 +1,35 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Editor-Screenshot (Nachbau von ha-form, Beispieldaten)</title>
+<style>
+  body{margin:0;padding:20px;background:#1c1c1c;color:#e1e1e1;font-family:Roboto,system-ui,sans-serif;width:460px}
+  .box{background:#111;border-radius:12px;padding:16px}
+  ha-form{display:block}
+  ha-form label{display:block;position:relative;margin:0 0 14px;background:#2b2b2b;border-radius:6px 6px 0 0;border-bottom:1px solid #8a8a8a;padding:22px 12px 6px;font-size:16px;color:#e1e1e1}
+  ha-form label>span{position:absolute;left:12px;top:6px;font-size:12px;color:#9aa0a6}
+  ha-form input{width:100%;box-sizing:border-box;background:transparent;border:0;outline:0;color:#e1e1e1;font:inherit;padding:2px 0}
+</style></head><body><div class="box" id="host"></div>
+<script>
+class MockForm extends HTMLElement {
+  set data(d){this._data=d;this._draw();} get data(){return this._data;}
+  set schema(s){this._schema=s;this._draw();}
+  set hass(h){} set computeLabel(f){this._label=f;this._draw();}
+  _draw(){
+    if(!this._schema||!this._data||!this._label)return;
+    const st='<style>:host{display:block}label{display:block;position:relative;margin:0 0 12px;background:#2b2b2b;border-radius:6px 6px 0 0;border-bottom:1px solid #8a8a8a;padding:22px 12px 6px;font:16px Roboto,system-ui,sans-serif;color:#e1e1e1}span{position:absolute;left:12px;top:6px;font-size:12px;color:#9aa0a6}input{width:100%;box-sizing:border-box;background:transparent;border:0;outline:0;color:#e1e1e1;font:inherit;padding:2px 0;min-height:22px}</style>';
+    const show=(s,v)=>s.name==='style'?(v==='hud'?'HUD':'Glas (Standard)'):(v??'');
+    (this.shadowRoot||this.attachShadow({mode:'open'})).innerHTML=st+this._schema.map((s)=>`<label><span>${this._label(s)}</span><input value="${show(s,this._data[s.name])}"></label>`).join('');
+  }
+}
+customElements.define('ha-form',MockForm);
+customElements.define('ha-entity-picker',class extends HTMLElement{});
+</script>
+<script src="mock.js"></script>
+<script src="../homematic-heating-card.js"></script>
+<script>
+(async()=>{
+  const e=await HomematicHeatingCard.getConfigElement();
+  document.getElementById('host').appendChild(e);
+  e.hass=mockHass;
+  e.setConfig({type:'custom:homematic-heating-card',style:'standard',send_delay:3,away_text:'Abgesenkt auf {t}°, weil niemand zu Hause ist.',rooms:[{entity:'climate.wohnzimmer',name:'Wohnzimmer',window:'binary_sensor.fenster_wohnzimmer'},{entity:'climate.bad',name:'Bad',shower:'input_boolean.dusche_aktiv'}]});
+  window.ready=true;
+})();
+</script></body></html>

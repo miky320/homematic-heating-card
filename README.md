@@ -18,6 +18,12 @@
 
 *Screenshots with example data (HUD style: `style: hud`).*
 
+<p align="center">
+  <img src="images/editor.png" width="320" alt="Visual editor / Visueller Editor">
+</p>
+
+*Visual editor (dark theme), example data. Rendered with a stand-in for Home Assistant's form fields, so the real editor looks slightly different. / Visueller Editor (dunkles Design), Beispieldaten. Mit einem Nachbau der Home-Assistant-Eingabefelder erzeugt, der echte Editor sieht etwas anders aus.*
+
 ---
 
 ## Deutsch
