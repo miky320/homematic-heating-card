@@ -18,7 +18,7 @@
  *   send_delay: 3                                                (Sekunden, optional)
  */
 
-const JHK_VERSION = '1.1.0';
+const JHK_VERSION = '1.1.1';
 
 const DAYS = [
   { key: 'MONDAY', short: 'Mo', long: 'Montag', js: 1 },

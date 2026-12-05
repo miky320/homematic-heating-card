@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1
+
+Maintenance release, no change to the card's behaviour.
+
+- Added the HACS validation workflow (`hacs/action`)
+- README: screenshot of the visual editor
+
 ## 1.1.0
 
 - Visual editor: the card can now be added and configured in the dashboard editor (rooms, style, send delay, away text) without writing YAML
