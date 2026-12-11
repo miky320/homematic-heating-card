@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+
+- Users without an admin account now see the weekly schedule read-only, with a note: Home Assistant only allows administrators to change schedules, so saving used to fail with "Unauthorized". Changing the target temperature and mode is not affected by this restriction.
+- Weekly schedule: temperatures of short periods are shown above the bar, and the base temperature is shown in the gaps
+- Tap "Boost" again to end boost early
+
 ## 1.1.1
 
 Maintenance release, no change to the card's behaviour.

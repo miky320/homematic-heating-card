@@ -18,7 +18,8 @@
  *   send_delay: 3                                                (Sekunden, optional)
  */
 
-const JHK_VERSION = '1.1.1';
+const JHK_VERSION = '1.2.0';
+const NO_ADMIN = 'Wochenpläne ändern geht nur mit einem Admin-Konto.';
 
 const DAYS = [
   { key: 'MONDAY', short: 'Mo', long: 'Montag', js: 1 },
@@ -178,8 +179,13 @@ class HomematicHeatingCard extends HTMLElement {
     this._detectStyle();
     this._render();
     if (!this._tick) this._tick = setInterval(() => { if (!this._dragging) this._render(); }, 60000);
+    if (typeof ResizeObserver !== 'undefined') {
+      if (!this._ro) this._ro = new ResizeObserver(() => { if (!this._dragging) this._fit(); });
+      this._ro.observe(this);
+    }
+    requestAnimationFrame(() => this._fit());
   }
-  disconnectedCallback() { this._syncPortal(''); clearInterval(this._tick); this._tick = null; }
+  disconnectedCallback() { this._syncPortal(''); clearInterval(this._tick); this._tick = null; this._ro?.disconnect(); }
 
   set hass(hass) {
     this._hass = hass;
@@ -243,7 +249,7 @@ class HomematicHeatingCard extends HTMLElement {
     else short = 'Abweichend';
     if (hint) line = '';
     else if (mode === 'off') line = 'Heizung aus (Frostschutz). Zurück mit „Auto“.';
-    else if (mode === 'boost') line = 'Boost aktiv – Ventil kurz voll offen, danach automatisch zurück.';
+    else if (mode === 'boost') line = 'Boost aktiv – Ventil kurz voll offen, danach automatisch zurück. Zum vorzeitigen Beenden „Boost“ nochmal antippen.';
     else if (mode === 'manual') line = `Manuell ${fmt(target)}° dauerhaft – Wochenprogramm pausiert. Zurück mit „Auto“.`;
     else if (prog && Math.abs(Number(target) - prog.t) < 0.05) line = `Wochenprogramm ${fmt(prog.t)}° · bis ${until}, dann ${fmt(prog.nextT)}°.`;
     else if (prog) line = `Abweichend vom Programm (${fmt(prog.t)}°) · nächster Schaltpunkt ${until} → ${fmt(prog.nextT)}°.`;
@@ -262,6 +268,9 @@ class HomematicHeatingCard extends HTMLElement {
     } catch (err) { this._msg = { type: 'err', text: `Profil ${prof} konnte nicht gelesen werden: ${err.message || err}` }; }
     this._busy = false; this._render();
   }
+  /* set_schedule_profile ist in Home Assistant nur Administratoren erlaubt */
+  _canEdit() { return this._hass?.user?.is_admin !== false; }
+
   async _saveSchedule() {
     const st = this._st(); const dr = this._drafts[this._key()]; if (!st || !dr) return;
     const addr = String(st.attributes.address || '').split(':')[0]; const prof = this._selProfile();
@@ -299,7 +308,20 @@ class HomematicHeatingCard extends HTMLElement {
   }
   async _setMode(m) {
     const r = this._r; const map = { auto: ['climate', 'set_hvac_mode', { hvac_mode: 'auto' }], manual: ['climate', 'set_hvac_mode', { hvac_mode: 'heat' }], off: ['climate', 'set_hvac_mode', { hvac_mode: 'off' }], boost: ['climate', 'set_preset_mode', { preset_mode: 'boost' }] };
-    const [d, s, data] = map[m]; const names = { auto: 'Auto', manual: 'Manuell', off: 'Aus', boost: 'Boost' };
+    const names = { auto: 'Auto', manual: 'Manuell', off: 'Aus', boost: 'Boost' };
+    /* Boost nochmal antippen = Boost beenden (Preset „none“; bleibt Boost aktiv, zurück auf Auto). */
+    if (m === 'boost' && this._st()?.attributes?.preset_mode === 'boost') {
+      try {
+        await this._hass.callService('climate', 'set_preset_mode', { entity_id: r.entity, preset_mode: 'none' });
+        this._toast('ok', `✓ ${r.name || ''}: Boost beendet`);
+        setTimeout(async () => {
+          if (this._st(this._config.rooms.indexOf(r))?.attributes?.preset_mode !== 'boost') return;
+          try { await this._hass.callService('climate', 'set_hvac_mode', { entity_id: r.entity, hvac_mode: 'auto' }); } catch (err) { this._toast('err', `Boost konnte nicht beendet werden: ${err.message || err}`, 8000); }
+        }, 4000);
+      } catch (err) { this._toast('err', `Boost konnte nicht beendet werden: ${err.message || err}`, 8000); }
+      this._render(); return;
+    }
+    const [d, s, data] = map[m];
     try { await this._hass.callService(d, s, { entity_id: r.entity, ...data }); this._toast('ok', `✓ ${r.name || ''}: ${names[m]}`); }
     catch (err) { this._toast('err', `Modus konnte nicht gesetzt werden: ${err.message || err}`, 8000); }
     this._render();
@@ -332,7 +354,7 @@ class HomematicHeatingCard extends HTMLElement {
         this._render(); return void val;
       }
       case 'mode': this._setMode(v); return;
-      case 'day': this._sel = v; this._copy.clear(); break;
+      case 'day': if (!this._canEdit()) { this._toast('info', NO_ADMIN); break; } this._sel = v; this._copy.clear(); break;
       case 'close': this._sel = null; this._copy.clear(); break;
       case 'addp': {
         const day = draft[this._sel]; const ps = day.periods.sort((x, y) => x.s - y.s); const last = ps.length ? ps[ps.length - 1].e : 360;
@@ -412,19 +434,51 @@ class HomematicHeatingCard extends HTMLElement {
   /* ---------- Darstellung ---------- */
   _bar(day, { big = false, today = false, labels = true, editIdx = null } = {}) {
     const segs = segments(day); const sorted = [...day.periods].sort((a, b) => a.s - b.s);
-    let h = `<div class="${big ? 'bigbar' : 'bar'}">`;
+    let h = `<div class="${big ? 'bigbar' : 'bar'}">`; let pins = '';
     segs.forEach((s) => {
-      if (s.base) return;
-      const idx = sorted.findIndex((p) => p.s === s.s && p.e === s.e);
       const w = pct(s.e - s.s);
-      h += `<i class="fill ${hot(s.t) ? 'hot' : ''}" data-i="${idx}" style="left:${pct(s.s)}%;width:${w}%">${labels && w > (big ? 9 : 12) ? `${fmt(s.t)}°` : ''}</i>`;
+      if (s.base) {
+        if (!big && labels) h += `<i class="gap" style="left:${pct(s.s)}%;width:${w}%"><span>${fmt(s.t)}°</span></i>`;
+        return;
+      }
+      const idx = sorted.findIndex((p) => p.s === s.s && p.e === s.e);
+      if (big) {
+        h += `<i class="fill ${hot(s.t) ? 'hot' : ''}" data-i="${idx}" style="left:${pct(s.s)}%;width:${w}%">${labels && w > 9 ? `${fmt(s.t)}°` : ''}</i>`;
+      } else {
+        h += `<i class="fill ${hot(s.t) ? 'hot' : ''}" data-i="${idx}" style="left:${pct(s.s)}%;width:${w}%">${labels ? `<span class="fl">${fmt(s.t)}°</span>` : ''}</i>`;
+        if (labels) pins += `<span class="pin" style="left:${pct((s.s + s.e) / 2)}%">${fmt(s.t)}°</span>`;
+      }
     });
     if (big && editIdx == null) {
       sorted.forEach((p, i) => { h += `<span class="handle" data-i="${i}" data-f="s" style="left:${pct(p.s)}%"></span><span class="handle" data-i="${i}" data-f="e" style="left:${pct(p.e)}%"></span>`; });
       h += '<span class="tip"></span>';
     }
     if (today) h += `<span class="now" style="left:${pct(nowMin())}%" title="Jetzt: ${toStr(nowMin())}"></span>`;
-    return `${h}</div>`;
+    h += '</div>';
+    return big ? h : `<div class="barw"><div class="lane">${pins}</div>${h}</div>`;
+  }
+
+  /* Beschriftungen an die tatsächliche Breite anpassen: passt die Temperatur nicht in den Balken,
+     steht sie klein darüber; Grundtemperatur nur in Lücken mit genug Platz. */
+  _fit() {
+    this.shadowRoot.querySelectorAll('.barw').forEach((bw) => {
+      const bar = bw.querySelector('.bar'); const W = bar.clientWidth; if (!W) return;
+      const fills = [...bar.querySelectorAll('.fill')]; const pins = [...bw.querySelectorAll('.pin')]; let any = false;
+      fills.forEach((f, i) => {
+        const fl = f.querySelector('.fl'); const pin = pins[i]; if (!fl) return;
+        const fits = f.clientWidth >= fl.offsetWidth + 8;
+        fl.style.visibility = fits ? '' : 'hidden';
+        if (pin) {
+          pin.style.display = fits ? 'none' : 'block';
+          if (!fits) {
+            any = true; const half = pin.offsetWidth / 2; const mid = f.offsetLeft + f.offsetWidth / 2;
+            pin.style.left = `${Math.max(half, Math.min(W - half, mid))}px`;
+          }
+        }
+      });
+      bw.classList.toggle('hp', any);
+      bar.querySelectorAll('.gap').forEach((g) => { const sp = g.firstElementChild; g.style.visibility = sp && g.clientWidth >= sp.offsetWidth + 6 ? '' : 'hidden'; });
+    });
   }
   _scale(hours) { return `<div class="scale">${hours.map((x) => `<i style="left:${(x / 24) * 100}%;${x === 0 ? 'transform:none' : x === 24 ? 'transform:translateX(-100%)' : ''}">${x}</i>`).join('')}</div>`; }
 
@@ -482,9 +536,9 @@ class HomematicHeatingCard extends HTMLElement {
     }
     return `<div class="tl glass swipe">
         <div class="wk-h"><label class="psel">Programm <select data-c="profile">${profiles.map((p) => `<option value="${p}" ${p === selP ? 'selected' : ''}>${p}${p === active ? ' (aktiv)' : ''}</option>`).join('')}</select></label>
-          ${this._config.rooms.length > 1 ? '<button class="lnk" data-a="rcopen">⧉ Raum kopieren</button>' : ''}</div>
+          ${this._config.rooms.length > 1 && this._canEdit() ? '<button class="lnk" data-a="rcopen">⧉ Raum kopieren</button>' : ''}</div>
         <div class="tl-scale"><span></span>${this._scale([0, 6, 12, 18, 24])}</div>${rows}
-        <div class="hintline">Tag antippen → bearbeiten</div></div>${foot}`;
+        <div class="hintline">${this._canEdit() ? 'Tag antippen → bearbeiten' : `🔒 Nur ansehen – ${NO_ADMIN}`}</div></div>${foot}`;
   }
 
   _editor(work) {
@@ -535,6 +589,7 @@ class HomematicHeatingCard extends HTMLElement {
     }
     root.innerHTML = `<style>${HomematicHeatingCard.css}</style><div class="card ${this._hud ? 'hud' : 'std'} ${this._busy ? 'busy' : ''}">${body}</div>`;
     this._syncPortal(this.isConnected ? overlay : '');
+    this._fit();
   }
 }
 
@@ -601,6 +656,10 @@ button:disabled{opacity:.4;cursor:default}
 .bigbar{position:relative;height:50px;border-radius:14px;background:#3d8bff2a;margin:30px 4px 4px;touch-action:none}
 .fill{position:absolute;top:0;bottom:0;border-radius:8px;background:linear-gradient(90deg,var(--warm1),var(--warm2));box-shadow:0 0 12px #ff7a3d44;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:10.5px;font-weight:800;color:#2a1208;white-space:nowrap;overflow:hidden}
 .fill.hot{background:linear-gradient(90deg,#ff7a3d,var(--hot2))}
+.lane{position:relative;height:0}.barw.hp .lane{height:13px}
+.pin{display:none;position:absolute;bottom:1px;transform:translateX(-50%);font-size:10.5px;font-weight:800;line-height:12px;color:var(--warm1);white-space:nowrap;pointer-events:none}
+.gap{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:10px;font-weight:600;color:#8fb4ff;white-space:nowrap;overflow:hidden;pointer-events:none}
+.gap span{display:inline-block}
 .bigbar .fill{border-radius:12px;font-size:12px}
 .now{position:absolute;top:-2px;bottom:-2px;width:3px;margin-left:-1px;border-radius:2px;background:#fff;box-shadow:0 0 10px #fff}
 .handle{position:absolute;top:50%;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;background:#fff;border:4px solid #ff7a3d;box-shadow:0 2px 10px rgba(0,0,0,.5);touch-action:none;cursor:ew-resize;z-index:2}
@@ -608,7 +667,8 @@ button:disabled{opacity:.4;cursor:default}
 .scale{position:relative;height:14px;font-size:10px;color:#7f879c;margin-top:3px}.scale i{position:absolute;transform:translateX(-50%);font-style:normal}
 .tl{margin-top:10px;padding:12px 12px 8px}
 .tl-scale{display:grid;grid-template-columns:28px 1fr}.tl-scale .scale{margin:0 0 4px}
-.tl-row{display:grid;grid-template-columns:28px 1fr;align-items:center;margin:5px 0;cursor:pointer;border-radius:10px}
+.tl-row{display:grid;grid-template-columns:28px 1fr;align-items:end;margin:5px 0;cursor:pointer;border-radius:10px}
+.tl-row .l{padding-bottom:6px}
 .tl-row:hover .bar{box-shadow:0 0 0 1px #ffffff33}
 .tl-row .l{font-size:12px;font-weight:700;color:#aab2c6;position:relative}.tl-row .l.t{color:var(--acc)}
 .tl-row.dirty .l::after{content:'•';color:#ffb547;margin-left:2px}.tl-row.bad .l::after{content:'!';color:#ff6b6b;margin-left:2px}
@@ -684,6 +744,7 @@ select{background:rgba(255,255,255,.08);color:var(--fg);border:1px solid var(--l
 .hud .today .h b,.hud .wk-h .psel{color:var(--c);letter-spacing:4px;font-weight:400;text-transform:uppercase;font-size:11px}
 .hud .bar,.hud .bigbar{border-radius:0;background:#53e0ff14;border:1px solid var(--line)}
 .hud .fill{border-radius:0;box-shadow:0 0 10px #ffb54766;color:#1a1004}
+.hud .pin{color:var(--warn);font-weight:400}.hud .gap{color:var(--mut);font-weight:400}
 .hud .now{background:var(--c);box-shadow:0 0 10px var(--c)}
 .hud .scale{color:var(--c);opacity:.7}
 .hud .tl-row .l{color:var(--fg);font-weight:400;letter-spacing:2px}.hud .tl-row .l.t{color:var(--c);text-shadow:0 0 8px var(--c)}

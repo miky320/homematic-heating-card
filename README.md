@@ -32,8 +32,8 @@ Eine Lovelace-Karte für Home Assistant, mit der du Heizkörper-Thermostate der 
 
 ### Funktionen
 - **Raumkacheln** mit Ist- und Solltemperatur, Zustand und Symbolen (🔥 heizt, 🪟 Fenster offen, 🚿 Duschphase, 🏠 abwesend). Bei mehr als drei Räumen scrollbar.
-- **Regeln:** Solltemperatur mit −/+ und Regler (wird kurz nach der letzten Änderung gesendet), Modi Auto · Manuell · Boost · Aus, „Heute“-Zeitleiste, Klartext-Hinweise bei Absenkungen.
-- **Wochenplan:** Zeitleisten Mo–So, Zeiträume und Temperaturen bearbeiten, Tage und Räume kopieren, Profile P1–P6, alles in einem Funkbefehl senden (`homematicip_local.set_schedule_profile`).
+- **Regeln:** Solltemperatur mit −/+ und Regler (wird kurz nach der letzten Änderung gesendet), Modi Auto · Manuell · Boost · Aus (Boost nochmal antippen beendet ihn), „Heute“-Zeitleiste, Klartext-Hinweise bei Absenkungen.
+- **Wochenplan:** Zeitleisten Mo–So, Zeiträume und Temperaturen bearbeiten, Tage und Räume kopieren, Profile P1–P6, alles in einem Funkbefehl senden (`homematicip_local.set_schedule_profile`). **Ändern geht nur mit einem Admin-Konto** (Vorgabe von Home Assistant für diese Aktion); andere Benutzer sehen den Plan schreibgeschützt.
 - **Visueller Editor:** Räume, Stil, Sendeverzögerung und Abwesenheitstext lassen sich im Dashboard-Editor einstellen, ohne YAML. Hinweise (`hints`) bearbeitest du weiterhin im YAML; sie bleiben beim Speichern erhalten.
 - Stil „Glas“ (Standard) oder optional `hud`.
 - Die Oberfläche ist derzeit **nur auf Deutsch**.
@@ -77,8 +77,8 @@ A Lovelace card for Home Assistant to control radiator thermostats of the **Home
 
 ### Features
 - **Room tiles** with actual and target temperature, state and symbols (🔥 heating, 🪟 window open, 🚿 shower phase, 🏠 away). Scrollable with more than three rooms.
-- **Rules:** target temperature with −/+ and slider (sent shortly after the last change), modes Auto · Manual · Boost · Off, "Today" timeline, plain-text hints for setbacks.
-- **Weekly schedule:** timelines Mon–Sun, edit periods and temperatures, copy days and rooms, profiles P1–P6, send everything in one radio command (`homematicip_local.set_schedule_profile`).
+- **Rules:** target temperature with −/+ and slider (sent shortly after the last change), modes Auto · Manual · Boost · Off (tap Boost again to end it), "Today" timeline, plain-text hints for setbacks.
+- **Weekly schedule:** timelines Mon–Sun, edit periods and temperatures, copy days and rooms, profiles P1–P6, send everything in one radio command (`homematicip_local.set_schedule_profile`). **Changing schedules requires an admin account** (Home Assistant restricts this action); other users see the schedule read-only.
 - **Visual editor:** set rooms, style, send delay and away text in the dashboard editor, no YAML needed. Hints (`hints`) are still edited in YAML; they are preserved when saving.
 - "Glass" style (default) or optional `hud`.
 - The user interface is currently **German only**.
