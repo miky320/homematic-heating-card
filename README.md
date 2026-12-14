@@ -42,11 +42,12 @@ Eine Lovelace-Karte für Home Assistant, mit der du Heizkörper-Thermostate der 
 - Home Assistant mit der Integration **Homematic(IP) Local**
 - `climate`-Entitäten mit dem Attribut `schedule_data` (für den Wochenplan)
 
-### Installation (HACS, benutzerdefiniertes Repository)
-1. HACS öffnen → Menü (⋮) → **Benutzerdefinierte Repositories**.
-2. Repository `https://github.com/miky320/homematic-heating-card` eintragen, Kategorie **Dashboard**.
-3. „Homematic Heating Card“ installieren und den Browser-Cache leeren (Strg+Umschalt+R).
-4. Im Dashboard-Editor „Karte hinzufügen“ → „Homematic Heating Card“ wählen (oder YAML verwenden).
+### Installation (HACS)
+1. HACS öffnen und nach **Homematic Heating Card** suchen.
+2. Installieren bzw. herunterladen und den Browser-Cache leeren (Strg+Umschalt+R).
+3. Im Dashboard-Editor „Karte hinzufügen“ → „Homematic Heating Card“ wählen (oder YAML verwenden).
+
+Wird die Karte (noch) nicht gefunden, kann sie als benutzerdefiniertes Repository eingetragen werden: HACS → Menü (⋮) → **Benutzerdefinierte Repositories** → `https://github.com/miky320/homematic-heating-card`, Kategorie **Dashboard**.
 
 ### Beispiel
 ```yaml
@@ -87,11 +88,12 @@ A Lovelace card for Home Assistant to control radiator thermostats of the **Home
 - Home Assistant with the **Homematic(IP) Local** integration
 - `climate` entities with a `schedule_data` attribute (for the weekly schedule)
 
-### Installation (HACS, custom repository)
-1. Open HACS → menu (⋮) → **Custom repositories**.
-2. Add `https://github.com/miky320/homematic-heating-card` with category **Dashboard**.
-3. Install "Homematic Heating Card" and hard-reload your browser (Ctrl+Shift+R).
-4. In the dashboard editor choose "Add card" → "Homematic Heating Card" (or use YAML).
+### Installation (HACS)
+1. Open HACS and search for **Homematic Heating Card**.
+2. Install / download it and hard-reload your browser (Ctrl+Shift+R).
+3. In the dashboard editor choose "Add card" → "Homematic Heating Card" (or use YAML).
+
+If it is not found (yet), add it as a custom repository: HACS → menu (⋮) → **Custom repositories** → `https://github.com/miky320/homematic-heating-card`, category **Dashboard**.
 
 ### Example
 Only `type` and `rooms` (with `entity`) are required; everything else is optional.
