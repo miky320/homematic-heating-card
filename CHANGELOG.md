@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.1
+
+Fixes from the HACS review.
+
+- Security: hint icons, humidity, the thermostat's target temperature and the profile names are now escaped (or converted to numbers) before they are put into the page. Markup in one of these values can no longer run as HTML on the dashboard.
+- A schedule profile that is missing or incomplete (Homematic(IP) Local returns an empty profile without an error when it has no data) is now treated as not loaded: the card says so, and editing and sending are disabled. Before, it was shown as 18° all day and could overwrite the other days when an administrator sent a change. The profile selector stays available so you can switch to a profile that can be read.
+- A target temperature picked while the previous one is still being sent is no longer lost.
+
 ## 1.2.0
 
 - Users without an admin account now see the weekly schedule read-only, with a note: Home Assistant only allows administrators to change schedules, so saving used to fail with "Unauthorized". Changing the target temperature and mode is not affected by this restriction.

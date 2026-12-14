@@ -18,7 +18,7 @@
  *   send_delay: 3                                                (Sekunden, optional)
  */
 
-const JHK_VERSION = '1.2.0';
+const JHK_VERSION = '1.2.1';
 const NO_ADMIN = 'Wochenpläne ändern geht nur mit einem Admin-Konto.';
 
 const DAYS = [
@@ -48,7 +48,7 @@ const hhmm = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()
 
 function normDay(d) {
   return {
-    base: Number(d?.base_temperature ?? 18),
+    base: Number(d?.base_temperature),
     periods: (d?.periods || []).map((p) => ({ s: toMin(p.starttime), e: toMin(p.endtime), t: Number(p.temperature) })).sort((a, b) => a.s - b.s),
   };
 }
@@ -56,6 +56,20 @@ function denormDay(d) {
   return { base_temperature: d.base, periods: [...d.periods].sort((a, b) => a.s - b.s).map((p) => ({ starttime: toStr(p.s), endtime: toStr(p.e), temperature: p.t })) };
 }
 const normProfile = (p) => Object.fromEntries(DAYS.map((d) => [d.key, normDay(p?.[d.key])]));
+/* Ein Profil gilt nur als gelesen, wenn alle sieben Tage mit Grundtemperatur und brauchbaren Zeiträumen vorliegen.
+   Homematic(IP) Local liefert ohne Daten ein leeres Profil statt eines Fehlers; das darf nie als Plan angezeigt oder gesendet werden. */
+const isNum = (n) => n !== '' && n != null && typeof n !== 'boolean' && Number.isFinite(Number(n));
+const isTime = (s) => /^\d{1,2}:\d{2}$/.test(String(s)) && toMin(s) <= 1440;
+function parseProfile(p) {
+  if (!p || typeof p !== 'object') return null;
+  for (const d of DAYS) {
+    const day = p[d.key];
+    if (!day || typeof day !== 'object' || !isNum(day.base_temperature)) return null;
+    if (day.periods != null && !Array.isArray(day.periods)) return null;
+    for (const q of day.periods || []) if (!q || !isTime(q.starttime) || !isTime(q.endtime) || !isNum(q.temperature)) return null;
+  }
+  return normProfile(p);
+}
 const denormProfile = (p) => Object.fromEntries(DAYS.map((d) => [d.key, denormDay(p[d.key])]));
 const sameDay = (a, b) => JSON.stringify(denormDay(a)) === JSON.stringify(denormDay(b));
 
@@ -203,10 +217,10 @@ class HomematicHeatingCard extends HTMLElement {
   _key(i = this._room) { return `${this._config.rooms[i].entity}|${this._selProfile(i)}`; }
   _devProfile(i = this._room) {
     const st = this._st(i); if (!st) return null; const prof = this._selProfile(i);
-    if (prof === this._activeProfile(st) && st.attributes.schedule_data) return normProfile(st.attributes.schedule_data);
+    if (prof === this._activeProfile(st)) return parseProfile(st.attributes.schedule_data);
     return this._loaded[this._key(i)] || null;
   }
-  _activeDevProfile(i) { const st = this._st(i); return st?.attributes?.schedule_data ? normProfile(st.attributes.schedule_data) : null; }
+  _activeDevProfile(i) { const st = this._st(i); return parseProfile(st?.attributes?.schedule_data); }
   _working(i = this._room) { return this._drafts[this._key(i)] || this._devProfile(i); }
   _ensureDraft() { const k = this._key(); if (!this._drafts[k]) { const d = this._devProfile(); if (d) this._drafts[k] = clone(d); } return this._drafts[k]; }
   _dirtyDays(i = this._room) {
@@ -261,10 +275,12 @@ class HomematicHeatingCard extends HTMLElement {
     const st = this._st(); const prof = this._selProfile();
     if (!st || prof === this._activeProfile(st) || this._loaded[this._key()]) return;
     const addr = String(st.attributes.address || '').split(':')[0];
-    this._busy = true; this._render();
+    const key = this._key(); this._busy = true; this._render();
     try {
       const res = await this._hass.callWS({ type: 'call_service', domain: 'homematicip_local', service: 'get_schedule_profile', service_data: { device_address: addr, profile: prof }, return_response: true });
-      this._loaded[this._key()] = normProfile(res.response); this._msg = null;
+      const parsed = parseProfile(res?.response);
+      if (parsed) { this._loaded[key] = parsed; this._msg = null; }
+      else this._msg = { type: 'err', text: `Profil ${prof} konnte nicht gelesen werden: keine oder unvollständige Daten. Bearbeiten und Senden sind gesperrt.` };
     } catch (err) { this._msg = { type: 'err', text: `Profil ${prof} konnte nicht gelesen werden: ${err.message || err}` }; }
     this._busy = false; this._render();
   }
@@ -272,7 +288,7 @@ class HomematicHeatingCard extends HTMLElement {
   _canEdit() { return this._hass?.user?.is_admin !== false; }
 
   async _saveSchedule() {
-    const st = this._st(); const dr = this._drafts[this._key()]; if (!st || !dr) return;
+    const st = this._st(); const dr = this._drafts[this._key()]; if (!st || !dr || !this._devProfile()) return;
     const addr = String(st.attributes.address || '').split(':')[0]; const prof = this._selProfile();
     this._busy = true; this._confirm = false; this._render();
     try {
@@ -303,7 +319,8 @@ class HomematicHeatingCard extends HTMLElement {
       await this._hass.callService('climate', 'set_temperature', { entity_id: r.entity, temperature: val });
       this._toast('ok', `✓ ${fmt(val)}° an ${r.name || this._hass.states[r.entity]?.attributes.friendly_name} gesendet`);
     } catch (err) { this._toast('err', `Senden fehlgeschlagen: ${err.message || err}`, 8000); }
-    delete this._pending[r.entity];
+    /* Nur löschen, wenn inzwischen nichts Neues gewählt wurde; sonst ginge der neue Wert verloren. */
+    if (this._pending[r.entity] === val) delete this._pending[r.entity];
     if (!this._dragging) this._render();
   }
   async _setMode(m) {
@@ -489,7 +506,7 @@ class HomematicHeatingCard extends HTMLElement {
       const pend = this._dirtyDays(i).length;
       const cls = [i === this._room ? 'on' : '', s.hint ? 'cool' : '', pend ? 'pend' : ''].join(' ');
       return `<button class="rt ${cls}" data-a="room" data-v="${i}"><div class="n"><span class="nm">${esc(name)}</span></div>
-        <div class="t">${fmt(s.a.current_temperature)}°<span class="ic">${s.icons.join('')}</span></div><div class="s">Soll ${fmt(s.target)}°</div><div class="s2">${esc(s.short)}</div></button>`;
+        <div class="t">${fmt(s.a.current_temperature)}°<span class="ic">${s.icons.map(esc).join('')}</span></div><div class="s">Soll ${fmt(s.target)}°</div><div class="s2">${esc(s.short)}</div></button>`;
     }).join('')}</div>`;
   }
 
@@ -498,16 +515,16 @@ class HomematicHeatingCard extends HTMLElement {
     const locked = !!s.hint || s.mode === 'off';
     const pending = this._pending[r.entity] != null;
     const progPos = s.prog ? ((s.prog.t - minT) / (maxT - minT)) * 100 : null;
-    const banner = s.hint ? `<div class="banner"><span class="bi">${s.hint.icon}</span><div><b>${esc(s.hint.short)}${s.hint.since ? ` <small>seit ${s.hint.since}</small>` : ''}</b><br>${esc(s.hint.text)}</div></div>` : '';
+    const banner = s.hint ? `<div class="banner"><span class="bi">${esc(s.hint.icon)}</span><div><b>${esc(s.hint.short)}${s.hint.since ? ` <small>seit ${esc(s.hint.since)}</small>` : ''}</b><br>${esc(s.hint.text)}</div></div>` : '';
     const prog = s.prog;
     return `${banner}
       <div class="ctl glass ${locked ? 'locked' : ''}">
-        <div class="lab">Raum jetzt ${fmt(a.current_temperature)}°${a.current_humidity != null ? ` · ${a.current_humidity} % Luftfeuchte` : ''}</div>
+        <div class="lab">Raum jetzt ${fmt(a.current_temperature)}°${a.current_humidity != null ? ` · ${esc(a.current_humidity)} % Luftfeuchte` : ''}</div>
         <div class="set"><button class="rb" data-a="tminus1" ${locked ? 'disabled' : ''} aria-label="Kälter">−</button>
           <div class="val"><span class="num">${fmt(s.target)}</span><small>°</small></div>
           <button class="rb p" data-a="tplus1" ${locked ? 'disabled' : ''} aria-label="Wärmer">+</button></div>
         <div class="gwrap">${progPos != null ? `<b class="pmark" style="left:${Math.max(0, Math.min(100, progPos))}%"></b>` : ''}
-          <input type="range" data-c="slider" min="${minT}" max="${maxT}" step="${step}" value="${s.target}" ${locked ? 'disabled' : ''} aria-label="Solltemperatur"></div>
+          <input type="range" data-c="slider" min="${minT}" max="${maxT}" step="${step}" value="${Number(s.target)}" ${locked ? 'disabled' : ''} aria-label="Solltemperatur"></div>
         <div class="gl"><span>${fmt(minT)}°</span><span>${prog ? `Programm ${fmt(prog.t)}°` : ''}</span><span>${fmt(maxT)}°</span></div>
         ${!pending && !s.line ? '' : `<div class="info">${pending ? `<span class="sending"></span>Wird in ${this._config.send_delay} s gesendet …` : `<span class="dot ${s.mode}"></span>${esc(s.line)}`}</div>`}
       </div>
@@ -520,7 +537,11 @@ class HomematicHeatingCard extends HTMLElement {
     const a = st.attributes; const active = this._activeProfile(st); const selP = this._selProfile();
     const profiles = (a.available_profiles || ['P1']).slice().sort(); const work = this._working();
     const dirty = this._dirtyDays(); const { minT, maxT } = this._limits();
-    if (!work) return `<div class="empty">${this._busy ? 'Lese Profil …' : 'Keine Programmdaten verfügbar.'}</div>`;
+    if (!work) {
+      /* Auswahl bleibt sichtbar, damit man zu einem lesbaren Profil zurückwechseln kann */
+      return `<div class="tl glass swipe"><div class="wk-h"><label class="psel">Programm <select data-c="profile">${profiles.map((p) => `<option value="${esc(p)}" ${p === selP ? 'selected' : ''}>${esc(p)}${p === active ? ' (aktiv)' : ''}</option>`).join('')}</select></label></div>
+        <div class="empty">${this._busy ? 'Lese Profil …' : 'Programm nicht verfügbar – Daten fehlen oder sind unvollständig. Bearbeiten und Senden sind gesperrt.'}</div></div>`;
+    }
     const invalid = DAYS.filter((d) => validateDay(work[d.key], minT, maxT).length).map((d) => d.key);
     const tk = todayKey();
     const rows = DAYS.map((d) => `<div class="tl-row ${dirty.includes(d.key) ? 'dirty' : ''} ${invalid.includes(d.key) ? 'bad' : ''}" data-a="day" data-v="${d.key}">
@@ -529,13 +550,13 @@ class HomematicHeatingCard extends HTMLElement {
     let foot = '';
     if (dirty.length) {
       foot = this._confirm
-        ? `<div class="foot confirm"><div><b>Jetzt übertragen?</b><small>Geänderte Tage: ${names} · Programm ${selP} wird per Funk an ${esc(this._r.name || a.friendly_name)} gesendet.</small></div>
+        ? `<div class="foot confirm"><div><b>Jetzt übertragen?</b><small>Geänderte Tage: ${names} · Programm ${esc(selP)} wird per Funk an ${esc(this._r.name || a.friendly_name)} gesendet.</small></div>
             <div class="btns"><button class="btn g" data-a="cancel">Abbrechen</button><button class="btn p" data-a="save">Senden</button></div></div>`
         : `<div class="foot"><div><b>${names} geändert</b><small>noch nicht gesendet</small></div>
             <div class="btns"><button class="btn g" data-a="reset">Verwerfen</button><button class="btn p" data-a="ask" ${invalid.length ? 'disabled' : ''}>Übertragen…</button></div></div>`;
     }
     return `<div class="tl glass swipe">
-        <div class="wk-h"><label class="psel">Programm <select data-c="profile">${profiles.map((p) => `<option value="${p}" ${p === selP ? 'selected' : ''}>${p}${p === active ? ' (aktiv)' : ''}</option>`).join('')}</select></label>
+        <div class="wk-h"><label class="psel">Programm <select data-c="profile">${profiles.map((p) => `<option value="${esc(p)}" ${p === selP ? 'selected' : ''}>${esc(p)}${p === active ? ' (aktiv)' : ''}</option>`).join('')}</select></label>
           ${this._config.rooms.length > 1 && this._canEdit() ? '<button class="lnk" data-a="rcopen">⧉ Raum kopieren</button>' : ''}</div>
         <div class="tl-scale"><span></span>${this._scale([0, 6, 12, 18, 24])}</div>${rows}
         <div class="hintline">${this._canEdit() ? 'Tag antippen → bearbeiten' : `🔒 Nur ansehen – ${NO_ADMIN}`}</div></div>${foot}`;
@@ -564,7 +585,7 @@ class HomematicHeatingCard extends HTMLElement {
     const from = this._r.name || this._st().attributes.friendly_name;
     return `<div class="overlay"><div class="sheet small" role="dialog" aria-modal="true"><div class="grab"></div>
       <div class="edit-h"><div><div class="t">Wochenplan kopieren</div><div class="s">von ${esc(from)} · gesendet wird erst mit „Übertragen…“</div></div><button class="done g" data-a="rcclose">Abbrechen</button></div>
-      <div class="cpr">${this._config.rooms.map((r, i) => (i === this._room ? '' : `<button class="${this._roomCopy.has(i) ? 'on' : ''}" data-a="rct" data-v="${i}">${esc(r.name || this._st(i)?.attributes.friendly_name || r.entity)}<small>${this._selProfile(i)}</small></button>`)).join('')}</div>
+      <div class="cpr">${this._config.rooms.map((r, i) => (i === this._room ? '' : `<button class="${this._roomCopy.has(i) ? 'on' : ''}" data-a="rct" data-v="${i}">${esc(r.name || this._st(i)?.attributes.friendly_name || r.entity)}<small>${esc(this._selProfile(i))}</small></button>`)).join('')}</div>
       <div class="cpq"><button class="btn p" style="margin-left:auto" data-a="rcdo" ${this._roomCopy.size ? '' : 'disabled'}>Kopieren</button></div>
     </div></div>`;
   }
